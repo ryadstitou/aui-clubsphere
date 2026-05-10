@@ -121,3 +121,11 @@ class FunctionsDashboardPage(tk.Frame):
         except Exception as e:
             self.conn.rollback()
             messagebox.showerror("Function Error", str(e))
+
+    def destroy(self):
+        try:
+            self.cursor.close()
+            self.conn.close()
+        except Exception:
+            pass
+        super().destroy()

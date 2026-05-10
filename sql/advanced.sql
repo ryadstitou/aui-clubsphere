@@ -665,8 +665,7 @@ BEGIN
     FROM   monthly_close_control
     WHERE  control_id = 1;
 
-    IF COALESCE(v_block_updates, FALSE)
-       OR EXTRACT(DAY FROM CURRENT_DATE) BETWEEN 28 AND 31 THEN
+    IF COALESCE(v_block_updates, FALSE) THEN
         RAISE EXCEPTION 'Student updates are blocked during the monthly close window.';
     END IF;
 
@@ -693,21 +692,13 @@ CREATE TRIGGER trg_student_statement_update_guard
     EXECUTE FUNCTION fn_trg_student_statement_update_guard();
 
 
--- AFTER INSERT row trigger: updates a related table using NEW values.
+-- AFTER INSERT row trigger: logs new sponsorship to audit table using NEW values.
+-- Budget credit is handled explicitly via sp_apply_sponsorship_to_budget,
+-- not here, to avoid double-counting when both are used.
 DROP FUNCTION IF EXISTS fn_trg_sponsorship_after_insert_budget() CASCADE;
 CREATE OR REPLACE FUNCTION fn_trg_sponsorship_after_insert_budget()
 RETURNS TRIGGER AS $$
 BEGIN
-    UPDATE budget
-    SET    budget_allocated = budget_allocated + NEW.spons_amount
-    WHERE  budget_id = (
-        SELECT budget_id
-        FROM budget
-        WHERE club_id = NEW.club_id
-        ORDER BY budget_year DESC
-        LIMIT 1
-    );
-
     INSERT INTO advanced_audit_log (
         table_name, trigger_name, event_type, trigger_timing, trigger_level,
         new_key, details
@@ -719,7 +710,8 @@ BEGIN
         'AFTER',
         'ROW',
         NEW.sponsor_record_id::TEXT,
-        'Applied sponsorship amount ' || NEW.spons_amount || ' to club ' || NEW.club_id || ' budget.'
+        'New sponsorship of ' || NEW.spons_amount || ' recorded for club ' || NEW.club_id ||
+        '. Run Apply Sponsorship to credit the budget.'
     );
 
     RETURN NEW;
